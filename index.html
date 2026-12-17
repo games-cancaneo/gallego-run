@@ -63,17 +63,17 @@
 <body>
 <main>
   <header>
-    <div><h1>GALLEGO RUN</h1><p class="tag">Sol, saltos y ron con cola</p></div>
+    <div><h1>GALLEGO RUN</h1><p class="tag" id="tag">Nivel 1 · M. B. Cossío</p></div>
     <div class="record">RÉCORD<br><strong id="best">00000</strong></div>
   </header>
   <div class="frame" id="frame">
     <canvas id="game" width="960" height="480" aria-label="Juego Gallego Run. Salta para esquivar obstáculos y recoger bebidas y cristales."></canvas>
     <div class="overlay" id="overlay">
       <div class="panel">
-        <p class="eyebrow" id="eyebrow">UNA AVENTURA BAJO EL SOL</p>
-        <h2 id="title">¡A CORRER!</h2>
-        <p id="description">Esquiva las rocas, recoge ron con cola y aguanta todo lo que puedas.</p>
-        <p id="details">El cristal te hace invencible y acelera el juego durante unos segundos.</p>
+        <p class="eyebrow" id="eyebrow">NIVEL 1 · MANUEL BARTOLOMÉ COSSÍO</p>
+        <h2 id="title">¿DÓNDE ESTÁ GALLEGO?</h2>
+        <p id="description">Seguro que está en el local. Su padre lo persigue: salta para esquivarlo y recoge 20 justificantes para escapar del colegio.</p>
+        <p id="details">El porro te da el poder: invencible unos segundos, aunque todo va más rápido.</p>
         <button class="primary" id="start" type="button">EMPEZAR</button>
       </div>
     </div>
@@ -101,9 +101,11 @@
   const pauseButton = document.getElementById("pause");
   const jumpButton = document.getElementById("jump");
   const bestElement = document.getElementById("best");
+  const tagElement = document.getElementById("tag");
   const W = 960, H = 480, ground = 377;
   const player = { x: 135, y: ground - 84, w: 42, h: 84, vy: 0 };
-  let state = "ready", distance = 0, drinks = 0, score = 0, invincible = 0;
+  let state = "ready", distance = 0, levelDistance = 0, drinks = 0, totalDrinks = 0, score = 0, invincible = 0, level = 0;
+  const LEVEL_GOAL = 20; // Justificantes para escapar del instituto y pasar a Benidorm.
   let entities = [], particles = [], nextObstacle = 0, nextDrink = 0, nextCrystal = 0;
   let lastTime = 0, time = 0, best = 0;
   try { best = Number(localStorage.getItem("gallego-run-best")) || 0; } catch (_) { /* Storage is optional for offline play. */ }
@@ -116,7 +118,9 @@
     ctx.fillText(text, Math.round(x), Math.round(y));
   };
   function reset() {
-    distance = drinks = score = invincible = time = 0;
+    level = 0;
+    distance = levelDistance = drinks = totalDrinks = score = invincible = time = 0;
+    tagElement.textContent = "Nivel 1 · M. B. Cossío";
     entities = []; particles = [];
     player.y = ground - player.h; player.vy = 0;
     nextObstacle = 680; nextDrink = 360; nextCrystal = 2100;
@@ -131,10 +135,28 @@
     }
     eyebrow.textContent = "FIN DE LA CARRERA";
     title.textContent = "¡BUENA CARRERA!";
-    description.textContent = `Puntos: ${format(score)} · Ron con cola: ${drinks}`;
+    description.textContent = `Puntos: ${format(score)} · ${level === 0 ? "Justificantes" : "Ron con cola"}: ${drinks}`;
     details.textContent = "La próxima ronda siempre puede ser mejor.";
     startButton.textContent = "VOLVER A JUGAR";
     overlay.hidden = false;
+  }
+  function completeLevel() {
+    state = "levelComplete"; pauseButton.disabled = true;
+    eyebrow.textContent = "FIN DEL CURSO";
+    title.textContent = "¡SE HA ESCAPADO!";
+    description.textContent = `Justificantes recogidos: ${drinks} · Puntos: ${format(score)}`;
+    details.textContent = "Tu padre te ha perdido la pista. Ahora toca celebrarlo: rumbo a Benidorm.";
+    startButton.textContent = "IR A BENIDORM";
+    overlay.hidden = false;
+  }
+  function nextLevel() {
+    level = 1;
+    levelDistance = 0; drinks = 0; invincible = 0;
+    entities = []; particles = [];
+    player.y = ground - player.h; player.vy = 0;
+    nextObstacle = 680; nextDrink = 360; nextCrystal = 2100;
+    tagElement.textContent = "Nivel 2 · Benidorm";
+    state = "playing"; overlay.hidden = true; pauseButton.disabled = false; lastTime = 0;
   }
   function jump() {
     if (state !== "playing") return;
@@ -146,13 +168,15 @@
   function togglePause() {
     if (state === "playing") {
       state = "paused"; eyebrow.textContent = "UN PEQUEÑO DESCANSO"; title.textContent = "EN PAUSA";
-      description.textContent = "La playa te espera."; details.textContent = "Pulsa continuar o P para volver.";
+      description.textContent = level === 0 ? "El pasillo te espera." : "La playa te espera."; details.textContent = "Pulsa continuar o P para volver.";
       startButton.textContent = "CONTINUAR"; overlay.hidden = false;
     } else if (state === "paused") { state = "playing"; overlay.hidden = true; lastTime = 0; }
   }
   startButton.addEventListener("click", e => {
     e.stopPropagation();
-    if (state === "paused") togglePause(); else reset();
+    if (state === "paused") togglePause();
+    else if (state === "levelComplete") nextLevel();
+    else reset();
   });
   pauseButton.addEventListener("click", togglePause);
   jumpButton.addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
@@ -164,6 +188,7 @@
       e.preventDefault();
       if (e.repeat) return;
       if (state === "playing") jump();
+      else if (state === "levelComplete") nextLevel();
       else if (state === "ready" || state === "over") reset();
     } else if (e.code === "KeyP" && !e.repeat) togglePause();
   });
@@ -187,7 +212,8 @@
     const baseSpeed = Math.min(500, 245 + distance * .006);
     const speed = baseSpeed * (invincible > 0 ? 1.35 : 1);
     distance += speed * dt;
-    score = Math.floor(distance / 10) + drinks * 100;
+    levelDistance += speed * dt;
+    score = Math.floor(distance / 10) + totalDrinks * 100;
     invincible = Math.max(0, invincible - dt);
     player.vy += 1700 * dt;
     player.y += player.vy * dt;
@@ -198,7 +224,7 @@
       // Spacing scales with speed so every obstacle remains individually jumpable.
       nextObstacle = speed * rand(1.25, 1.8);
     }
-    if (nextDrink <= 0) { spawn("drink"); nextDrink = rand(500, 800); }
+    if (nextDrink <= 0) { spawn("drink"); nextDrink = level === 0 ? rand(330, 540) : rand(500, 800); }
     if (nextCrystal <= 0) { spawn("crystal"); nextCrystal = rand(2700, 4000); }
     for (const e of entities) {
       e.x -= speed * dt;
@@ -206,7 +232,7 @@
       if (!e.collected && intersects(hitbox, e)) {
         if (e.kind === "rock" && invincible <= 0) { end(); return; }
         e.collected = true;
-        if (e.kind === "drink") { drinks++; score += 100; }
+        if (e.kind === "drink") { drinks++; totalDrinks++; if (level === 0 && drinks >= LEVEL_GOAL) { completeLevel(); return; } }
         if (e.kind === "crystal") invincible = 7;
         for (let i = 0; i < 8; i++) particles.push({x: e.x + e.w / 2, y: e.y + e.h / 2, vx: rand(-150, 150), vy: rand(-180, 40), life: rand(.3, .7), color: e.kind === "crystal" ? "#a4faff" : "#ffd57a"});
       }
@@ -223,7 +249,42 @@
     }
     ctx.lineTo(W + 100, base); ctx.closePath(); ctx.fill();
   }
+  function instituteBackground() {
+    rect(0, 0, W, H, "#e8dcc3");
+    rect(0, 0, W, 64, "#1d2f57");
+    rect(0, 64, W, 7, "#b3293a");
+    label("COLEGIO MANUEL BARTOLOMÉ COSSÍO", W / 2, 42, 24, "#f4ead2", "center");
+    // Ventanas con luz de mañana
+    for (let i = 0; i < 4; i++) {
+      const x = ((i * 300 - distance * .18) % (W + 300) + W + 300) % (W + 300) - 150;
+      rect(x, 84, 150, 128, "#8a6f55"); rect(x + 8, 92, 134, 112, "#bfe3ea");
+      rect(x + 70, 92, 8, 112, "#8a6f55"); rect(x + 8, 142, 134, 8, "#8a6f55");
+      rect(x + 20, 104, 34, 20, "#eaf7f5");
+    }
+    // Pizarra con tiza
+    const bx = ((520 - distance * .18) % (W + 560) + W + 560) % (W + 560) - 280;
+    rect(bx, 96, 230, 118, "#6d5138"); rect(bx + 8, 104, 214, 102, "#33544a");
+    label("SEGURO QUE ESTÁ", bx + 24, 140, 16, "#e9f2e4");
+    label("EN EL LOCAL", bx + 24, 172, 16, "#cfe3d2");
+    label("¡OTRA VEZ TARDE!", bx + 24, 198, 14, "#f2d492");
+    // Taquillas del pasillo
+    for (let i = 0; i < 12; i++) {
+      const x = ((i * 92 - distance * .55) % (W + 184) + W + 184) % (W + 184) - 92;
+      rect(x, 238, 84, 139, i % 2 ? "#24365e" : "#2d4470");
+      rect(x + 6, 248, 72, 10, "#b3293a"); rect(x + 6, 264, 72, 6, "#182747");
+      rect(x + 62, 300, 10, 22, "#d9c27a");
+    }
+    // Suelo del pasillo
+    rect(0, ground, W, 103, "#b99b78");
+    rect(0, ground, W, 9, "#d8bd93");
+    for (let i = 0; i < 14; i++) {
+      const x = ((i * 110 - distance) % (W + 220) + W + 220) % (W + 220) - 110;
+      rect(x, ground + 34, 56, 5, "#a5855f");
+      rect(x + 40, ground + 68, 56, 5, "#a5855f");
+    }
+  }
   function background() {
+    if (level === 0) { instituteBackground(); return; }
     rect(0, 0, W, H, "#f5b77f");
     rect(0, 0, W, 115, "#e89e77");
     rect(0, 115, W, 95, "#f5bd86");
@@ -250,6 +311,21 @@
       rect(x - 14, y + 20, 70, 42, "#8deaf0");
       rect(x - 6, y + 12, 54, 62, "#fff3b7");
     }
+    if (level === 0) {
+      // Etapa instituto: sudadera, vaqueros y mochila.
+      rect(x + 10, y + 2, 24, 5, "#412a28");
+      rect(x + 7, y + 7, 30, 8, "#412a28");
+      rect(x + 8, y + 15, 29, 21, "#e9a47e");
+      rect(x + 14, y + 21, 5, 5, "#272a30"); rect(x + 27, y + 21, 5, 5, "#272a30");
+      rect(x + 19, y + 30, 10, 3, "#fff1dc");
+      rect(x - 2, y + 38, 13, 30, "#c24b4b"); rect(x + 1, y + 46, 8, 12, "#9c3838");
+      rect(x + 9, y + 36, 27, 26, "#22335c"); rect(x + 9, y + 36, 27, 5, "#b3293a");
+      rect(x + 33, y + 39, 7, 19, "#22335c"); rect(x + 2, y + 43, 6, 17, "#e9a47e");
+      rect(x + 10, y + 62, 12, 16, "#6d6d75"); rect(x + 24, y + 62, 12, 16, "#5d5d66");
+      rect(x + (stride ? 8 : 11), y + (stride ? 78 : 80), 14, 5, "#e8e3d8");
+      rect(x + (stride ? 25 : 28), y + (stride ? 80 : 78), 14, 5, "#e8e3d8");
+      return;
+    }
     // Hair, skin, sunglasses, black towel and raspberry shorts echo the photo.
     rect(x + 10, y + 2, 24, 5, "#412a28");
     rect(x + 7, y + 7, 30, 8, "#412a28");
@@ -267,6 +343,41 @@
   }
   function drawEntity(e) {
     const x = e.x, y = e.y;
+    if (level === 0) {
+      if (e.kind === "rock") {
+        // El padre, persiguiéndolo zapatilla en mano.
+        const px = x + e.w / 2 - 17, py = ground - 92;
+        const step = Math.floor(time * 8) % 2 === 0;
+        label("¡VEN AQUÍ!", px + 17, py - 10, 12, "#8c2434", "center");
+        rect(px + 7, py, 22, 6, "#8a8a8a");
+        rect(px + 6, py + 6, 24, 22, "#dda07c");
+        rect(px + 9, py + 12, 7, 4, "#272a30"); rect(px + 21, py + 12, 7, 4, "#272a30");
+        rect(px + 8, py + 9, 9, 3, "#4a3226"); rect(px + 20, py + 9, 9, 3, "#4a3226");
+        rect(px + 12, py + 21, 13, 5, "#5a4632");
+        rect(px + 4, py + 28, 28, 30, "#7a6a4f");
+        rect(px + 4, py + 28, 28, 6, "#67583f");
+        rect(px - 12, py + 30, 16, 7, "#dda07c");
+        rect(px - 20, py + 24, 12, 8, "#b3293a"); rect(px - 20, py + 30, 12, 4, "#f4ead2");
+        rect(px + 30, py + 32, 6, 20, "#7a6a4f");
+        rect(px + 7, py + 58, 9, 26, "#4c4234"); rect(px + 20, py + 58, 9, 26, "#443a2e");
+        rect(px + (step ? 3 : 8), py + 84, 14, 6, "#2b2118");
+        rect(px + (step ? 22 : 17), py + 84, 14, 6, "#2b2118");
+      } else if (e.kind === "drink") {
+        // Justificante de falta, con sello y firma.
+        rect(x + 2, y, 25, 35, "#fdfaf0"); rect(x + 2, y, 25, 6, "#22335c");
+        label("JUSTIF.", x + 5, y + 16, 8, "#22335c");
+        rect(x + 6, y + 19, 17, 3, "#b9c4cc"); rect(x + 6, y + 24, 13, 3, "#b9c4cc");
+        rect(x + 14, y + 27, 11, 7, "#b3293a"); label("OK", x + 16, y + 33, 7, "#fdfaf0");
+      } else {
+        // Porro del poder, con su humillo.
+        rect(x + 2, y + 22, 26, 7, "#f4ead2");
+        rect(x + 24, y + 20, 7, 10, "#e8d9b0");
+        rect(x, y + 23, 5, 5, "#ff9a3c");
+        rect(x - 4, y + 14, 5, 5, "#cfd8d3"); rect(x - 8, y + 6, 6, 6, "#e3eae6");
+        rect(x - 3, y - 3, 5, 5, "#eef3f0");
+      }
+      return;
+    }
     if (e.kind === "rock") {
       rect(x + 4, y + 12, e.w - 8, e.h - 12, "#725454");
       rect(x + 10, y + 4, e.w - 20, e.h - 4, "#8c6860");
@@ -289,10 +400,15 @@
     for (const p of particles) rect(p.x, p.y, 5, 5, p.color);
     rect(16, 16, 251, 57, "#332b37"); rect(19, 19, 245, 51, "#51404a");
     label("PUNTOS", 31, 37, 11, "#f7c993"); label(format(score), 31, 59, 20, "#fff4d8");
-    label("RON + COLA", 151, 37, 11, "#f7c993"); label("× " + drinks, 151, 59, 20, "#fff4d8");
+    label(level === 0 ? "JUSTIFICANTES" : "RON + COLA", 151, 37, 11, "#f7c993"); label("× " + drinks, 151, 59, 20, "#fff4d8");
+    if (level === 0 && state === "playing") {
+      const progress = Math.min(1, drinks / LEVEL_GOAL);
+      rect(W - 211, 16, 195, 57, "#332b37"); label(`JUSTIFICANTES ${drinks}/${LEVEL_GOAL}`, W - 198, 37, 11, "#f7c993");
+      rect(W - 198, 47, 160, 9, "#607078"); rect(W - 198, 47, Math.round(160 * progress), 9, "#ffce72");
+    }
     if (invincible > 0) {
       const width = Math.round(160 * invincible / 7);
-      rect(W - 211, 16, 195, 57, "#332b37"); label("¡IMBATIBLE!", W - 198, 37, 13, "#b0ffff");
+      rect(W - 211, 16, 195, 57, "#332b37"); label(level === 0 ? "¡PODER!" : "¡IMBATIBLE!", W - 198, 37, 13, "#b0ffff");
       rect(W - 198, 47, 160, 9, "#607078"); rect(W - 198, 47, width, 9, "#89f4ff");
     }
   }
