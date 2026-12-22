@@ -74,7 +74,7 @@
     <div class="record">RÉCORD<br><strong id="best">00000</strong></div>
   </header>
   <div class="frame" id="frame">
-    <canvas id="game" width="960" height="480" aria-label="Juego Gallego Run. Salta para esquivar obstáculos y recoger bebidas y cristales."></canvas>
+    <canvas id="game" width="960" height="480" aria-label="Juego Gallego Run. Salta para esquivar obstáculos y recoger justificantes y ayudas."></canvas>
     <div class="overlay" id="cover">
       <div class="panel">
         <p class="eyebrow">GALLEGO RUN</p>
@@ -127,7 +127,9 @@
   const cover = document.getElementById("cover");
   const coverStart = document.getElementById("coverStart");
   let state = "cover", distance = 0, levelDistance = 0, drinks = 0, totalDrinks = 0, drinkScore = 0, score = 0, invincible = 0, level = 0;
-  const LEVEL_GOAL = 20; // Justificantes para escapar del instituto y pasar a Benidorm.
+  const LEVEL_GOAL = 20; // Justificantes para escapar del instituto y pasar a Fuenlabrada.
+  const LEVEL2_GOAL = 9000; // Distancia hasta el final de la Calle de la Arena.
+  let cabX = 6, finishSpawned = false;
   let combo = 0, maxCombo = 0, comboTimer = 0, speedLevel = 1, obstacleCount = 0, shake = 0;
   let notice = "", noticeTimer = 0;
   let entities = [], particles = [], nextObstacle = 0, nextDrink = 0, nextCrystal = 0;
@@ -220,7 +222,7 @@
   function reset() {
     level = 0;
     distance = levelDistance = drinks = totalDrinks = drinkScore = score = invincible = time = combo = maxCombo = comboTimer = obstacleCount = shake = 0;
-    speedLevel = 1; notice = "¡A CORRER!"; noticeTimer = 1.1;
+    speedLevel = 1; notice = "¡A CORRER!"; noticeTimer = 1.1; finishSpawned = false;
     tagElement.textContent = "Nivel 1 · M. B. Cossío";
     entities = []; particles = [];
     player.y = ground - player.h; player.vy = 0;
@@ -240,7 +242,9 @@
     }
     eyebrow.textContent = "FIN DE LA CARRERA";
     title.textContent = "¡BUENA CARRERA!";
-    description.textContent = `Puntos: ${format(score)} · ${level === 0 ? "Justificantes" : "Ron con cola"}: ${drinks} · Combo máximo: ×${Math.max(1, maxCombo)}`;
+    description.textContent = level === 0
+      ? `Puntos: ${format(score)} · Justificantes: ${drinks} · Combo máximo: ×${Math.max(1, maxCombo)}`
+      : `Puntos: ${format(score)} · Ayudas de Fernando: ${drinks} · El cabestro te ha pillado`;
     details.textContent = "La próxima ronda siempre puede ser mejor.";
     startButton.textContent = "VOLVER A JUGAR";
     overlay.hidden = false;
@@ -256,22 +260,31 @@
     state = "levelComplete"; pauseButton.disabled = true; input.held = false;
     audio.setRunning(false);
     score = Math.floor(distance / 10) + drinkScore;
+    if (level === 1) {
+      eyebrow.textContent = "FIESTAS DE FUENLABRADA";
+      title.textContent = "¿QUÉ HACES, BASURA?";
+      description.textContent = `Ayudas de Fernando: ${drinks} · Puntos: ${format(score)}`;
+      details.textContent = "Fernando ha parado una ambulancia y te has subido de un salto. ¡El cabestro se queda con las ganas!";
+      startButton.textContent = "VOLVER A EMPEZAR";
+      overlay.hidden = false;
+      return;
+    }
     eyebrow.textContent = "FIN DEL CURSO";
     title.textContent = "¡SE HA ESCAPADO!";
     description.textContent = `Justificantes recogidos: ${drinks} · Puntos: ${format(score)}`;
-    details.textContent = "Tu padre te ha perdido la pista. Ahora toca celebrarlo: rumbo a Benidorm.";
-    startButton.textContent = "IR A BENIDORM";
+    details.textContent = "Tu padre te ha perdido la pista. Ahora toca celebrarlo: rumbo a las fiestas de Fuenlabrada.";
+    startButton.textContent = "IR A LAS FIESTAS";
     overlay.hidden = false;
   }
   function nextLevel() {
     level = 1;
-    levelDistance = 0; drinks = 0; invincible = 0;
+    levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false; cabX = 6;
     entities = []; particles = [];
     player.y = ground - player.h; player.vy = 0;
     input.held = false; input.buffer = 0; input.coyote = PHYSICS.coyoteTime;
-    nextObstacle = 680; nextDrink = 360; nextCrystal = 2100;
-    notice = "NIVEL 2 · BENIDORM"; noticeTimer = 1.4;
-    tagElement.textContent = "Nivel 2 · Benidorm";
+    nextObstacle = 680; nextDrink = 360; nextCrystal = 1500;
+    notice = "NIVEL 2 · FUENLABRADA"; noticeTimer = 1.4;
+    tagElement.textContent = "Nivel 2 · Fuenlabrada";
     state = "playing"; overlay.hidden = true; pauseButton.disabled = false; lastTime = 0;
     audio.setRunning(true);
   }
@@ -286,7 +299,7 @@
   function togglePause() {
     if (state === "playing") {
       state = "paused"; eyebrow.textContent = "UN PEQUEÑO DESCANSO"; title.textContent = "EN PAUSA";
-      description.textContent = level === 0 ? "El pasillo te espera." : "La playa te espera."; details.textContent = "Pulsa continuar o P para volver.";
+      description.textContent = level === 0 ? "El pasillo te espera." : "La Calle de la Arena te espera."; details.textContent = "Pulsa continuar o P para volver.";
       startButton.textContent = "CONTINUAR"; overlay.hidden = false; input.held = false; audio.setRunning(false);
     } else if (state === "paused") {
       state = "playing"; overlay.hidden = true; lastTime = 0; audio.setRunning(true);
@@ -295,7 +308,7 @@
   startButton.addEventListener("click", e => {
     e.stopPropagation();
     if (state === "paused") togglePause();
-    else if (state === "levelComplete") nextLevel();
+    else if (state === "levelComplete") level === 0 ? nextLevel() : reset();
     else reset();
   });
   function closeCover() {
@@ -325,7 +338,7 @@
       if (e.repeat) return;
       if (state === "playing") pressJump();
       else if (state === "cover") closeCover();
-      else if (state === "levelComplete") nextLevel();
+      else if (state === "levelComplete") level === 0 ? nextLevel() : reset();
       else if (state === "ready" || state === "over") reset();
     } else if (e.code === "KeyP" && !e.repeat) togglePause();
   });
@@ -339,8 +352,6 @@
       if (level === 0) { entities.push({kind, x: W + 30, y: ground - 70, w: 40, h: 70}); return; }
       const tall = Math.random() < Math.min(.5, .24 + speedLevel * .05);
       entities.push({kind, x: W + 30, y: ground - (tall ? 60 : 43), w: tall ? 38 : 50, h: tall ? 60 : 43});
-    } else if (kind === "bird") {
-      entities.push({kind, x: W + 30, baseY: ground - 148, y: ground - 148, w: 46, h: 24, phase: rand(0, Math.PI * 2)});
     } else if (kind === "drink") {
       entities.push({kind, x: W + 30, y: ground - (Math.random() < .5 ? 66 : 145), w: 28, h: 36});
     } else {
@@ -381,18 +392,26 @@
     nextObstacle -= speed * dt; nextDrink -= speed * dt; nextCrystal -= speed * dt;
     if (nextObstacle <= 0) {
       obstacleCount++;
-      const spawnBird = level === 1 && levelDistance > 2400 && obstacleCount % 5 === 0 && Math.random() < .72;
-      spawn(spawnBird ? "bird" : "rock");
+      spawn("rock");
       nextObstacle = speed * rand(1.3, 1.85);
+      if (level === 1 && levelDistance > LEVEL2_GOAL - 400) nextObstacle = Infinity;
     }
-    if (nextDrink <= 0) { spawn("drink"); nextDrink = level === 0 ? rand(330, 540) : rand(500, 800); }
-    if (nextCrystal <= 0) { spawn("crystal"); nextCrystal = rand(2700, 4000); }
+    if (level === 1 && !finishSpawned && levelDistance >= LEVEL2_GOAL) {
+      finishSpawned = true;
+      entities.push({kind: "goal", x: W + 30, y: ground - 70, w: 130, h: 70});
+    }
+    if (nextDrink <= 0) { if (level === 0) spawn("drink"); nextDrink = rand(330, 540); }
+    if (nextCrystal <= 0) { if (!(level === 1 && finishSpawned)) spawn("crystal"); nextCrystal = level === 0 ? rand(2700, 4000) : rand(1500, 2400); }
+    cabX += ((invincible > 0 ? -70 : 6) - cabX) * Math.min(1, dt * 3);
     for (const e of entities) {
       e.x -= speed * dt;
-      if (e.kind === "bird") e.y = e.baseY + Math.sin(time * 7 + e.phase) * 5;
+      if (e.kind === "goal") {
+        if (e.x < player.x) { completeLevel(); return; }
+        continue;
+      }
       const hitbox = {x: player.x + 8, y: player.y + 5, w: player.w - 16, h: player.h - 7};
       if (!e.collected && intersects(hitbox, e)) {
-        const dangerous = e.kind === "rock" || e.kind === "bird";
+        const dangerous = e.kind === "rock";
         if (dangerous && invincible <= 0) { end(); return; }
         if (dangerous && invincible > 0) {
           notice = "¡PASO LIBRE!"; noticeTimer = .7;
@@ -404,13 +423,14 @@
           comboTimer = 5;
           const points = 100 * combo;
           drinkScore += points; drinks++; totalDrinks++;
-          notice = level === 0 ? `JUSTIFICANTE +${points}` : `BEBIDA +${points}`; noticeTimer = .8;
+          notice = `JUSTIFICANTE +${points}`; noticeTimer = .8;
           audio.effect("drink");
           if (level === 0 && drinks >= LEVEL_GOAL) { completeLevel(); return; }
         }
         if (e.kind === "crystal") {
           invincible = 7; shake = reducedMotion.matches ? 0 : .18;
-          notice = "¡IMBATIBLE!"; noticeTimer = 1.1;
+          if (level === 1) { drinks++; drinkScore += 100; }
+          notice = level === 0 ? "¡IMBATIBLE!" : "¡FERNANDO TE ECHA UNA MANO!"; noticeTimer = 1.1;
           audio.effect("crystal");
         }
         const particleCount = reducedMotion.matches ? 3 : 8;
@@ -423,13 +443,54 @@
     particles = particles.filter(p => p.life > 0);
     audio.tick();
   }
-  function mountain(offset, color, peaks, base) {
-    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-100, base);
-    for (let i = -1; i < 8; i++) {
-      const x = i * 210 - offset % 210;
-      ctx.lineTo(x, base); ctx.lineTo(x + 105, peaks[i + 1] || 170); ctx.lineTo(x + 210, base);
+  const wrap = (v, period) => ((v % period) + period) % period;
+  function calleArenaBackground() {
+    rect(0, 0, W, H, "#8fc7e6");
+    rect(0, 0, W, 90, "#7ab8de");
+    // Fachadas lejanas
+    const far = ["#d9b8a0", "#e8d9b8", "#c9a58f", "#efe2c8", "#d3b08a", "#e3cfc0", "#cbb59a"];
+    for (let i = 0; i < 7; i++) {
+      const x = wrap(i * 170 - distance * .12, 1190) - 170, top = 140 + (i * 37 % 50);
+      rect(x, top, 166, ground - top, far[i]);
+      rect(x, top, 166, 6, "#a6806a");
+      for (let w = 0; w < 3; w++) rect(x + 18 + w * 48, top + 22, 26, 34, "#8d7a82");
     }
-    ctx.lineTo(W + 100, base); ctx.closePath(); ctx.fill();
+    // Fachadas cercanas con balcones y banderas
+    const near = ["#f2e6cf", "#c25b4a", "#f6efe0", "#d8a15a", "#efe3c4", "#b85a52"];
+    for (let i = 0; i < 6; i++) {
+      const x = wrap(i * 210 - distance * .4, 1260) - 210, top = 170 + (i % 3) * 14;
+      rect(x, top, 204, ground - top, near[i]);
+      rect(x, top, 204, 8, "#8d5d4b");
+      for (let w = 0; w < 2; w++) {
+        const wx = x + 24 + w * 90;
+        rect(wx, top + 24, 46, 52, "#3d3a4f"); rect(wx + 4, top + 28, 38, 44, "#a9d5e4");
+        rect(wx - 6, top + 78, 58, 8, "#2f2c3c");
+        rect(wx - 6, top + 70, 4, 8, "#2f2c3c"); rect(wx + 48, top + 70, 4, 8, "#2f2c3c");
+        rect(wx + 6, top + 84, 14, 10, "#c8202f"); rect(wx + 22, top + 84, 14, 10, "#f8f4ea");
+      }
+      rect(x + 150, ground - 76, 34, 76, "#5a3b2e"); rect(x + 154, ground - 72, 26, 68, "#7a5240");
+    }
+    // Guirnaldas de fiestas
+    rect(0, 126, W, 3, "#5b4a44");
+    for (let j = 0; j < 22; j++) {
+      const x = wrap(j * 56 - distance * .4, W + 112) - 56;
+      const color = j % 2 ? "#f8f4ea" : "#c8202f";
+      rect(x, 129, 20, 5, color); rect(x + 3, 134, 14, 5, color); rect(x + 7, 139, 6, 5, color);
+    }
+    // Cartel de la calle
+    const sx = wrap(420 - distance * .4, 1400) - 200;
+    rect(sx + 94, ground - 92, 6, 92, "#2f2c3c"); rect(sx, ground - 150, 200, 38, "#1f4e8c");
+    rect(sx + 4, ground - 146, 192, 30, "#2a68b5");
+    label("CALLE DE LA ARENA", sx + 100, ground - 125, 15, "#f8f4ea", "center");
+    // Adoquines
+    rect(0, ground, W, 103, "#aaa39a");
+    rect(0, ground, W, 9, "#c9c2b6");
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < 18; i++) {
+        const x = wrap(i * 60 + (row % 2) * 30 - distance, W + 120) - 60;
+        rect(x, ground + 18 + row * 28, 52, 20, "#968f86");
+      }
+    }
   }
   function instituteBackground() {
     rect(0, 0, W, H, "#e8dcc3");
@@ -467,22 +528,7 @@
   }
   function background() {
     if (level === 0) { instituteBackground(); return; }
-    rect(0, 0, W, H, "#f5b77f");
-    rect(0, 0, W, 115, "#e89e77");
-    rect(0, 115, W, 95, "#f5bd86");
-    rect(718, 62, 70, 70, "#ffe4a8"); rect(708, 72, 90, 50, "#ffe4a8");
-    rect(105, 79, 84, 9, "#ffe4bd"); rect(120, 70, 46, 9, "#ffe4bd");
-    rect(375, 120, 96, 8, "#ffe4bd"); rect(393, 111, 54, 9, "#ffe4bd");
-    mountain(distance * .05, "#d99877", [245,220,260,215,250,195,245,225,230], 330);
-    mountain(distance * .11, "#c98267", [278,247,275,239,270,240,279,250,260], 345);
-    rect(0, 300, W, 77, "#78b2b0");
-    rect(0, 320, W, 5, "#a9d0c0"); rect(0, 347, W, 4, "#a9d0c0");
-    rect(0, ground, W, 103, "#e5ba85");
-    rect(0, ground, W, 9, "#f9d7a2"); rect(0, ground + 9, W, 8, "#c88f70");
-    for (let i = 0; i < 18; i++) {
-      const x = ((i * 97 - distance * .65) % (W + 100) + W + 100) % (W + 100) - 30;
-      rect(x, 410 + (i % 3) * 21, 14 + i % 3 * 5, 3, "#c99978");
-    }
+    calleArenaBackground();
   }
   function drawPlayer() {
     const x = Math.round(player.x), y = Math.round(player.y);
@@ -508,20 +554,41 @@
       rect(x + (stride ? 25 : 28), y + (stride ? 80 : 78), 14, 5, "#e8e3d8");
       return;
     }
-    // Hair, skin, sunglasses, black towel and raspberry shorts echo the photo.
+    // Peñista de La Viga Atravesá: camiseta blanca, pañuelo rojo, faja roja y pantalón blanco.
     rect(x + 10, y + 2, 24, 5, "#412a28");
     rect(x + 7, y + 7, 30, 8, "#412a28");
     rect(x + 8, y + 15, 29, 21, "#e9a47e");
-    rect(x + 10, y + 18, 12, 7, "#272a30"); rect(x + 25, y + 18, 12, 7, "#272a30"); rect(x + 21, y + 20, 5, 2, "#272a30");
-    rect(x + 19, y + 29, 11, 3, "#fff1dc"); rect(x + 13, y + 34, 19, 3, "#71423a");
-    rect(x + 11, y + 37, 24, 22, "#e9a47e");
-    rect(x + 6, y + 37, 9, 21, "#292326"); rect(x + 4, y + 42, 6, 18, "#292326");
-    rect(x + 33, y + 39, 7, 19, "#d98d6d"); rect(x + 2, y + 43, 6, 17, "#e9a47e");
-    rect(x + 10, y + 57, 27, 15, "#b32959"); rect(x + 10, y + 57, 27, 3, "#831f4c");
-    rect(x + 12, y + 72, 9, stride ? 8 : 10, "#e9a47e");
-    rect(x + 26, y + 72, 9, stride ? 10 : 8, "#e9a47e");
-    rect(x + (stride ? 9 : 12), y + (stride ? 80 : 82), 13, 4, "#56383a");
-    rect(x + (stride ? 26 : 29), y + (stride ? 82 : 80), 13, 4, "#56383a");
+    rect(x + 14, y + 21, 5, 5, "#272a30"); rect(x + 27, y + 21, 5, 5, "#272a30");
+    rect(x + 19, y + 30, 10, 3, "#fff1dc");
+    rect(x + 6, y + 34, 33, 7, "#c8202f"); rect(x + 30, y + 40, 5, 14, "#c8202f");
+    rect(x + 9, y + 41, 27, 21, "#f8f4ea"); rect(x + 33, y + 41, 7, 18, "#f8f4ea");
+    rect(x + 2, y + 43, 6, 17, "#f8f4ea");
+    rect(x + 33, y + 59, 7, 4, "#e9a47e"); rect(x + 2, y + 60, 6, 4, "#e9a47e");
+    rect(x + 9, y + 58, 27, 6, "#c8202f");
+    rect(x + 10, y + 64, 12, 14, "#f8f4ea"); rect(x + 24, y + 64, 12, 14, "#e6dfce");
+    rect(x + (stride ? 8 : 11), y + (stride ? 78 : 80), 14, 5, "#c8202f");
+    rect(x + (stride ? 25 : 28), y + (stride ? 80 : 78), 14, 5, "#c8202f");
+  }
+  function drawCabestro() {
+    const gallop = Math.floor(time * 10) % 2 === 0;
+    const x = Math.round(cabX), y = ground - 62 + (gallop ? 0 : 3);
+    rect(x - 7, y + 12, 8, 6, "#2f2420"); rect(x - 9, y + 16, 5, 18, "#2f2420");
+    rect(x, y + 10, 72, 36, "#4a3226"); rect(x + 6, y + 14, 58, 12, "#5d4032");
+    rect(x + 64, y + 14, 28, 26, "#4a3226");
+    rect(x + 86, y + 28, 8, 12, "#2f2420"); rect(x + 80, y + 18, 5, 5, "#fff4d8"); rect(x + 82, y + 19, 3, 3, "#17141c");
+    rect(x + 76, y + 4, 5, 12, "#f4ead2"); rect(x + 80, y, 10, 5, "#f4ead2");
+    rect(x + 64, y + 36, 9, 9, "#e7b93f"); rect(x + 66, y + 44, 5, 4, "#8a6a1e");
+    const a = gallop ? 0 : 7;
+    rect(x + 4 + a, y + 46, 9, 16, "#2f2420"); rect(x + 20 - a, y + 46, 9, 16, "#2f2420");
+    rect(x + 44 - a, y + 46, 9, 16, "#2f2420"); rect(x + 58 + a, y + 46, 9, 16, "#2f2420");
+  }
+  function drawFernando(x, y) {
+    rect(x + 8, y - 3, 16, 5, "#2b2220"); rect(x + 8, y + 2, 16, 12, "#e9a47e");
+    rect(x + 12, y + 6, 3, 3, "#272a30"); rect(x + 19, y + 6, 3, 3, "#272a30");
+    rect(x + 6, y + 14, 20, 4, "#c8202f"); rect(x + 6, y + 18, 20, 14, "#f8f4ea");
+    rect(x + 24, y + 6, 5, 16, "#f8f4ea"); rect(x + 24, y + 2, 5, 5, "#e9a47e");
+    rect(x + 6, y + 32, 20, 5, "#c8202f");
+    rect(x + 8, y + 37, 7, 12, "#f8f4ea"); rect(x + 17, y + 37, 7, 12, "#e6dfce");
   }
   function drawEntity(e) {
     const x = e.x, y = e.y;
@@ -562,25 +629,31 @@
       return;
     }
     if (e.kind === "rock") {
-      rect(x + 4, y + 12, e.w - 8, e.h - 12, "#725454");
-      rect(x + 10, y + 4, e.w - 20, e.h - 4, "#8c6860");
-      rect(x + 16, y, e.w - 30, e.h, "#a77a68");
-      rect(x + 10, y + 16, 9, 5, "#c5987d"); rect(x + e.w - 17, y + 28, 8, 5, "#674d50");
-    } else if (e.kind === "bird") {
-      const wingUp = Math.floor(time * 10 + e.phase) % 2 === 0;
-      rect(x + 17, y + 9, 22, 10, "#f7eee0");
-      rect(x + 34, y + 11, 9, 7, "#e6a65f"); rect(x + 43, y + 12, 3, 4, "#6b4542");
-      rect(x + 8, y + (wingUp ? 1 : 12), 19, 7, "#fff8e8");
-      rect(x + 23, y + (wingUp ? 4 : 15), 18, 7, "#c7d5d0");
-      rect(x + 36, y + 11, 3, 3, "#332b37");
-    } else if (e.kind === "drink") {
-      rect(x + 5, y + 3, 18, 33, "#ffead0"); rect(x + 8, y + 9, 12, 24, "#82443b");
-      rect(x + 9, y + 5, 10, 5, "#fff6dc"); rect(x + 18, y - 3, 3, 13, "#e85e62");
-      rect(x + 2, y + 11, 4, 17, "#fff0d6"); rect(x + 23, y + 11, 4, 17, "#fff0d6");
-    } else {
-      rect(x + 10, y, 12, 5, "#e7ffff"); rect(x + 5, y + 5, 22, 7, "#b0ffff");
-      rect(x, y + 12, 32, 13, "#74e1ee"); rect(x + 5, y + 25, 22, 8, "#52bbd9");
-      rect(x + 10, y + 33, 12, 5, "#a5faff"); rect(x + 10, y + 7, 5, 17, "#efffff");
+      if (e.h > 50) {
+        // Peñista sentado en un cubo de plástico.
+        rect(x + 4, y + 36, 30, 24, "#2a68b5"); rect(x + 4, y + 36, 30, 4, "#1f4e8c");
+        rect(x + 8, y + 18, 22, 20, "#f8f4ea"); rect(x + 8, y + 18, 22, 4, "#c8202f");
+        rect(x + 11, y + 2, 16, 16, "#e9a47e"); rect(x + 11, y, 16, 5, "#2b2220");
+        rect(x + 14, y + 9, 3, 3, "#272a30"); rect(x + 22, y + 9, 3, 3, "#272a30");
+      } else {
+        // Valla de madera de los encierros.
+        rect(x + 3, y, 7, e.h, "#8a5a3a"); rect(x + e.w - 10, y, 7, e.h, "#8a5a3a");
+        rect(x, y + 6, e.w, 10, "#c8202f"); rect(x, y + 24, e.w, 10, "#f8f4ea");
+      }
+    } else if (e.kind === "crystal") {
+      // Fernando viene a echar una mano.
+      rect(x - 14, y - 22, 62, 14, "#332b37"); label("FERNANDO", x + 17, y - 11, 10, "#fff4d8", "center");
+      drawFernando(x, y);
+    } else if (e.kind === "goal") {
+      const blink = Math.floor(time * 6) % 2 === 0;
+      rect(x + 35, y + 4, 95, 56, "#f8f4ea"); rect(x, y + 22, 40, 38, "#f8f4ea");
+      rect(x + 4, y + 26, 22, 16, "#a9d5e4");
+      rect(x, y + 44, 130, 6, "#c8202f");
+      rect(x + 74, y + 12, 8, 26, "#c8202f"); rect(x + 65, y + 21, 26, 8, "#c8202f");
+      rect(x + 12, y + 14, 14, 8, blink ? "#c8202f" : "#2a68b5");
+      rect(x + 14, y + 54, 20, 16, "#2f2c3c"); rect(x + 96, y + 54, 20, 16, "#2f2c3c");
+      label("¿QUÉ HACES, BASURA?", x + 65, y - 10, 16, "#fff4d8", "center");
+      drawFernando(x + 140, ground - 50);
     }
   }
   function draw() {
@@ -588,28 +661,31 @@
     if (shake > 0 && !reducedMotion.matches) ctx.translate(rand(-3, 3), rand(-2, 2));
     background();
     for (const e of entities) drawEntity(e);
+    if (level === 1) drawCabestro();
     drawPlayer();
     for (const p of particles) rect(p.x, p.y, 5, 5, p.color);
     ctx.restore();
     rect(16, 16, 331, 57, "#332b37"); rect(19, 19, 325, 51, "#51404a");
     label("PUNTOS", 31, 37, 11, "#f7c993"); label(format(score), 31, 59, 20, "#fff4d8");
-    label(level === 0 ? "JUSTIFICANTES" : "RON + COLA", 151, 37, 11, "#f7c993"); label("× " + drinks, 151, 59, 20, "#fff4d8");
+    label(level === 0 ? "JUSTIFICANTES" : "FERNANDO", 151, 37, 11, "#f7c993"); label("× " + drinks, 151, 59, 20, "#fff4d8");
     label("COMBO", 278, 37, 11, "#f7c993"); label("× " + Math.max(1, combo), 278, 59, 20, combo > 1 ? "#a4faff" : "#fff4d8");
     rect(16, 78, 104, 25, "#332b37aa"); label("RITMO " + speedLevel, 29, 95, 12, "#fff4d8");
-    if (level === 0 && state === "playing" && invincible <= 0) {
-      const progress = Math.min(1, drinks / LEVEL_GOAL);
-      rect(W - 211, 16, 195, 57, "#332b37"); label(`JUSTIFICANTES ${drinks}/${LEVEL_GOAL}`, W - 198, 37, 11, "#f7c993");
+    if (state === "playing" && invincible <= 0) {
+      const progress = level === 0 ? Math.min(1, drinks / LEVEL_GOAL) : Math.min(1, levelDistance / LEVEL2_GOAL);
+      rect(W - 211, 16, 195, 57, "#332b37");
+      label(level === 0 ? `JUSTIFICANTES ${drinks}/${LEVEL_GOAL}` : "CALLE DE LA ARENA", W - 198, 37, 11, "#f7c993");
       rect(W - 198, 47, 160, 9, "#607078"); rect(W - 198, 47, Math.round(160 * progress), 9, "#ffce72");
     }
     if (invincible > 0) {
       const width = Math.round(160 * invincible / 7);
-      rect(W - 211, 16, 195, 57, "#332b37"); label(level === 0 ? "¡PODER!" : "¡IMBATIBLE!", W - 198, 37, 13, "#b0ffff");
+      rect(W - 211, 16, 195, 57, "#332b37"); label(level === 0 ? "¡PODER!" : "¡FERNANDO!", W - 198, 37, 13, "#b0ffff");
       rect(W - 198, 47, 160, 9, "#607078"); rect(W - 198, 47, width, 9, "#89f4ff");
     }
     if (noticeTimer > 0) {
       const alpha = Math.min(1, noticeTimer * 3);
+      const boxWidth = Math.max(216, notice.length * 11 + 24);
       ctx.globalAlpha = alpha;
-      rect(W / 2 - 108, 91, 216, 39, "#332b37dd");
+      rect(W / 2 - boxWidth / 2, 91, boxWidth, 39, "#332b37dd");
       label(notice, W / 2, 117, 18, "#fff4d8", "center");
       ctx.globalAlpha = 1;
     }
