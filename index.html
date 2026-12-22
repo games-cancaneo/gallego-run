@@ -75,7 +75,16 @@
   </header>
   <div class="frame" id="frame">
     <canvas id="game" width="960" height="480" aria-label="Juego Gallego Run. Salta para esquivar obstáculos y recoger bebidas y cristales."></canvas>
-    <div class="overlay" id="overlay">
+    <div class="overlay" id="cover">
+      <div class="panel">
+        <p class="eyebrow">GALLEGO RUN</p>
+        <h2>¡HOLA, AMIGO INVISIBLE!</h2>
+        <p>Te he hecho un juego que pasa por todas las etapas de tu vida: esas en las que te tuviste que currar, escapar y correr hacia delante.</p>
+        <p>Disfruta y gánate tu kit esencial de supervivencia.</p>
+        <button class="primary" id="coverStart" type="button">JUGAR</button>
+      </div>
+    </div>
+    <div class="overlay" id="overlay" hidden>
       <div class="panel">
         <p class="eyebrow" id="eyebrow">NIVEL 1 · MANUEL BARTOLOMÉ COSSÍO</p>
         <h2 id="title">¿DÓNDE ESTÁ GALLEGO?</h2>
@@ -115,7 +124,9 @@
   const PHYSICS = { gravity: 1700, releaseGravity: 2.25, jumpSpeed: 690, coyoteTime: .1, jumpBuffer: .12 };
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const player = { x: 135, y: ground - 84, w: 42, h: 84, vy: 0 };
-  let state = "ready", distance = 0, levelDistance = 0, drinks = 0, totalDrinks = 0, drinkScore = 0, score = 0, invincible = 0, level = 0;
+  const cover = document.getElementById("cover");
+  const coverStart = document.getElementById("coverStart");
+  let state = "cover", distance = 0, levelDistance = 0, drinks = 0, totalDrinks = 0, drinkScore = 0, score = 0, invincible = 0, level = 0;
   const LEVEL_GOAL = 20; // Justificantes para escapar del instituto y pasar a Benidorm.
   let combo = 0, maxCombo = 0, comboTimer = 0, speedLevel = 1, obstacleCount = 0, shake = 0;
   let notice = "", noticeTimer = 0;
@@ -287,6 +298,12 @@
     else if (state === "levelComplete") nextLevel();
     else reset();
   });
+  function closeCover() {
+    if (state !== "cover") return;
+    state = "ready"; cover.hidden = true; overlay.hidden = false;
+  }
+  coverStart.addEventListener("click", e => { e.stopPropagation(); closeCover(); });
+  coverStart.focus();
   pauseButton.addEventListener("click", togglePause);
   soundButton.addEventListener("click", () => { audio.ensure(); audio.setMuted(!muted); });
   jumpButton.addEventListener("pointerdown", e => { e.preventDefault(); pressJump(); });
@@ -307,6 +324,7 @@
       e.preventDefault();
       if (e.repeat) return;
       if (state === "playing") pressJump();
+      else if (state === "cover") closeCover();
       else if (state === "levelComplete") nextLevel();
       else if (state === "ready" || state === "over") reset();
     } else if (e.code === "KeyP" && !e.repeat) togglePause();
