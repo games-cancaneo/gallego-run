@@ -23,6 +23,7 @@
   .panel h2 { margin: 0 0 10px; font-size: clamp(20px, 4vw, 32px); line-height: 1.1; color: #fff5d6; }
   .panel p { margin: 9px 0; color: #e1d2c8; font-size: clamp(11px, 1.5vw, 14px); line-height: 1.5; }
   button { font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #fff4d8; outline-offset: 3px; }
   .primary { min-height: 44px; margin-top: 12px; padding: 12px 24px; border: 0; background: #ffce72; color: #332434; font-weight: 900; box-shadow: 0 4px #b96f50; touch-action: manipulation; }
   .primary:active { transform: translateY(3px); box-shadow: 0 1px #b96f50; }
   .controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
@@ -32,6 +33,9 @@
   .jump { min-width: 130px; }
   .jump:active, .pause:active { transform: translateY(3px); box-shadow: 0 1px #673645; }
   .pause:disabled { opacity: .5; cursor: default; }
+  .sound { min-width: 48px; min-height: 44px; padding: 10px 12px; border: 2px solid #ffdcaa; color: #fff4d8; background: #51404a; font-weight: bold; box-shadow: 0 4px #29212f; }
+  .sound[aria-pressed="true"] { color: #ffd17d; background: #733b4a; }
+  .sound:active { transform: translateY(3px); box-shadow: 0 1px #29212f; }
   .foot { color: #ab9da1; font-size: 11px; margin: 16px 0 0; }
   @media (max-width: 560px) {
     body { padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
@@ -58,6 +62,9 @@
     .primary { margin-top: 5px; padding: 8px 16px; }
     .controls { margin-top: 8px; }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .primary, .jump, .pause, .sound { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -70,17 +77,18 @@
     <canvas id="game" width="960" height="480" aria-label="Juego Gallego Run. Salta para esquivar obstáculos y recoger bebidas y cristales."></canvas>
     <div class="overlay" id="overlay">
       <div class="panel">
-        <p class="eyebrow" id="eyebrow">UNA AVENTURA BAJO EL SOL</p>
+        <p class="eyebrow" id="eyebrow">NIVEL 1 · EL COLEGIO</p>
         <h2 id="title">¡A CORRER!</h2>
-        <p id="description">Esquiva las rocas, recoge ron con cola y aguanta todo lo que puedas.</p>
-        <p id="details">El cristal te hace invencible y acelera el juego durante unos segundos.</p>
+        <p id="description">Esquiva rocas y gaviotas, recoge ron con cola y no dejes que Chule te alcance.</p>
+        <p id="details">Mantén para saltar más alto. El cristal te hace invencible y acelera el juego.</p>
         <button class="primary" id="start" type="button">EMPEZAR</button>
       </div>
     </div>
   </div>
   <div class="controls">
-    <p class="hint">ESPACIO / ↑ / TOCAR PARA SALTAR<br>P O PAUSA PARA DESCANSAR</p>
+    <p class="hint">ESPACIO / ↑ / MANTENER TOQUE: SALTO VARIABLE<br>P O PAUSA PARA DESCANSAR</p>
     <div class="buttons">
+      <button class="sound" id="sound" type="button" aria-label="Silenciar sonido" aria-pressed="false">♪ ON</button>
       <button class="pause" id="pause" type="button" disabled>PAUSA</button>
       <button class="jump" id="jump" type="button" aria-label="Saltar">↑ SALTAR</button>
     </div>
@@ -100,13 +108,21 @@
   const startButton = document.getElementById("start");
   const pauseButton = document.getElementById("pause");
   const jumpButton = document.getElementById("jump");
+  const soundButton = document.getElementById("sound");
   const bestElement = document.getElementById("best");
   const W = 960, H = 480, ground = 377;
+  const PHYSICS = { gravity: 1700, releaseGravity: 2.25, jumpSpeed: 690, coyoteTime: .1, jumpBuffer: .12 };
+  const level = { id: 1, name: "EL COLEGIO", chule: true };
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const player = { x: 135, y: ground - 84, w: 42, h: 84, vy: 0 };
-  let state = "ready", distance = 0, drinks = 0, score = 0, invincible = 0;
+  let state = "ready", distance = 0, drinks = 0, drinkScore = 0, score = 0, invincible = 0;
+  let combo = 0, maxCombo = 0, comboTimer = 0, speedLevel = 1, obstacleCount = 0, shake = 0;
+  let notice = "", noticeTimer = 0;
   let entities = [], particles = [], nextObstacle = 0, nextDrink = 0, nextCrystal = 0;
-  let lastTime = 0, time = 0, best = 0;
+  let lastTime = 0, time = 0, best = 0, muted = false;
+  const input = { held: false, buffer: 0, coyote: PHYSICS.coyoteTime };
   try { best = Number(localStorage.getItem("gallego-run-best")) || 0; } catch (_) { /* Storage is optional for offline play. */ }
+  try { muted = localStorage.getItem("gallego-run-muted") === "true"; } catch (_) { /* Sound works without persistent storage. */ }
   const format = n => String(Math.floor(n)).padStart(5, "0");
   bestElement.textContent = format(best);
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -115,15 +131,94 @@
     ctx.fillStyle = color; ctx.font = `bold ${size}px monospace`; ctx.textAlign = align;
     ctx.fillText(text, Math.round(x), Math.round(y));
   };
+
+  const audio = (() => {
+    let context = null, output = null, nextBeat = 0, step = 0, running = false;
+    const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46,
+      523.25, 659.25, 783.99, 1046.5, 880, 783.99, 659.25, 587.33];
+    const bass = [130.81, 130.81, 174.61, 174.61, 196, 196, 164.81, 164.81];
+    function ensure() {
+      if (context) {
+        if (context.state === "suspended") context.resume();
+        return;
+      }
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      context = new AudioContext();
+      output = context.createGain();
+      output.gain.value = muted ? 0 : .45;
+      output.connect(context.destination);
+      nextBeat = context.currentTime + .06;
+    }
+    function tone(frequency, when, duration, type, volume, endFrequency = frequency) {
+      if (!context || !output) return;
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, when);
+      oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, endFrequency), when + duration);
+      gain.gain.setValueAtTime(.0001, when);
+      gain.gain.exponentialRampToValueAtTime(volume, when + .008);
+      gain.gain.exponentialRampToValueAtTime(.0001, when + duration);
+      oscillator.connect(gain); gain.connect(output);
+      oscillator.start(when); oscillator.stop(when + duration + .02);
+    }
+    function tick() {
+      if (!running || muted || !context || context.state !== "running") return;
+      if (nextBeat < context.currentTime - .2) nextBeat = context.currentTime + .03;
+      while (nextBeat < context.currentTime + .12) {
+        const beatLength = .145;
+        tone(melody[step % melody.length], nextBeat, beatLength * .72, "square", .035);
+        if (step % 2 === 0) {
+          tone(bass[Math.floor(step / 2) % bass.length], nextBeat, beatLength * 1.7, "triangle", .055);
+        }
+        if (step % 4 === 0) tone(105, nextBeat, .045, "sine", .08, 45);
+        nextBeat += beatLength;
+        step++;
+      }
+    }
+    function setRunning(value) {
+      ensure();
+      running = value;
+      if (context && value) nextBeat = Math.max(nextBeat, context.currentTime + .03);
+    }
+    function setMuted(value) {
+      muted = value;
+      if (context && output) output.gain.setTargetAtTime(muted ? 0 : .45, context.currentTime, .025);
+      soundButton.textContent = muted ? "♪ OFF" : "♪ ON";
+      soundButton.setAttribute("aria-pressed", String(muted));
+      soundButton.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar sonido");
+      try { localStorage.setItem("gallego-run-muted", String(muted)); } catch (_) { /* Sound works without persistent storage. */ }
+    }
+    function effect(name) {
+      if (muted) return;
+      ensure();
+      if (!context) return;
+      const now = context.currentTime + .005;
+      if (name === "jump") tone(260, now, .11, "square", .07, 430);
+      else if (name === "drink") { tone(880, now, .08, "square", .07); tone(1174.66, now + .06, .12, "square", .06); }
+      else if (name === "crystal") { tone(523.25, now, .35, "triangle", .08, 1046.5); tone(783.99, now + .08, .3, "square", .045); }
+      else if (name === "end") { tone(330, now, .38, "square", .065, 110); tone(196, now + .08, .3, "triangle", .05, 73.42); }
+      else if (name === "start") { tone(523.25, now, .09, "square", .055); tone(783.99, now + .09, .14, "square", .055); }
+    }
+    return { ensure, tick, setRunning, setMuted, effect };
+  })();
+  audio.setMuted(muted);
+
   function reset() {
-    distance = drinks = score = invincible = time = 0;
+    distance = drinks = drinkScore = score = invincible = time = combo = maxCombo = comboTimer = obstacleCount = shake = 0;
+    speedLevel = 1; notice = "¡A CORRER!"; noticeTimer = 1.1;
     entities = []; particles = [];
     player.y = ground - player.h; player.vy = 0;
+    input.held = false; input.buffer = 0; input.coyote = PHYSICS.coyoteTime;
     nextObstacle = 680; nextDrink = 360; nextCrystal = 2100;
     state = "playing"; overlay.hidden = true; pauseButton.disabled = false; lastTime = 0;
+    audio.ensure(); audio.setRunning(true); audio.effect("start");
   }
   function end() {
-    state = "over"; pauseButton.disabled = true;
+    state = "over"; pauseButton.disabled = true; input.held = false;
+    score = Math.floor(distance / 10) + drinkScore;
+    audio.effect("end"); audio.setRunning(false);
     if (score > best) {
       best = score;
       try { localStorage.setItem("gallego-run-best", String(best)); } catch (_) { /* The game works without persistent storage. */ }
@@ -131,48 +226,73 @@
     }
     eyebrow.textContent = "FIN DE LA CARRERA";
     title.textContent = "¡BUENA CARRERA!";
-    description.textContent = `Puntos: ${format(score)} · Ron con cola: ${drinks}`;
+    description.textContent = `Puntos: ${format(score)} · Ron con cola: ${drinks} · Combo máximo: ×${Math.max(1, maxCombo)}`;
     details.textContent = "La próxima ronda siempre puede ser mejor.";
     startButton.textContent = "VOLVER A JUGAR";
     overlay.hidden = false;
   }
-  function jump() {
+  function performJump() {
+    player.vy = -PHYSICS.jumpSpeed;
+    input.buffer = 0; input.coyote = 0;
+    audio.effect("jump");
+    const particleCount = reducedMotion.matches ? 2 : 6;
+    for (let i = 0; i < particleCount; i++) particles.push({x: player.x + 12, y: ground - 3, vx: rand(-100, 20), vy: rand(-130, -40), life: .45, color: "#e9c099"});
+  }
+  function pressJump() {
     if (state !== "playing") return;
-    if (player.y >= ground - player.h - 0.1) {
-      player.vy = -690;
-      for (let i = 0; i < 6; i++) particles.push({x: player.x + 12, y: ground - 3, vx: rand(-100, 20), vy: rand(-130, -40), life: .45, color: "#e9c099"});
-    }
+    input.held = true;
+    input.buffer = PHYSICS.jumpBuffer;
+  }
+  function releaseJump() {
+    input.held = false;
   }
   function togglePause() {
     if (state === "playing") {
       state = "paused"; eyebrow.textContent = "UN PEQUEÑO DESCANSO"; title.textContent = "EN PAUSA";
       description.textContent = "La playa te espera."; details.textContent = "Pulsa continuar o P para volver.";
-      startButton.textContent = "CONTINUAR"; overlay.hidden = false;
-    } else if (state === "paused") { state = "playing"; overlay.hidden = true; lastTime = 0; }
+      startButton.textContent = "CONTINUAR"; overlay.hidden = false; input.held = false; audio.setRunning(false);
+    } else if (state === "paused") {
+      state = "playing"; overlay.hidden = true; lastTime = 0; audio.setRunning(true);
+    }
   }
   startButton.addEventListener("click", e => {
     e.stopPropagation();
     if (state === "paused") togglePause(); else reset();
   });
   pauseButton.addEventListener("click", togglePause);
-  jumpButton.addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
-  jumpButton.addEventListener("click", e => { if (e.detail === 0) jump(); });
-  canvas.addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
+  soundButton.addEventListener("click", () => { audio.ensure(); audio.setMuted(!muted); });
+  jumpButton.addEventListener("pointerdown", e => { e.preventDefault(); pressJump(); });
+  jumpButton.addEventListener("click", e => { if (e.detail === 0) { pressJump(); releaseJump(); } });
+  jumpButton.addEventListener("keydown", e => {
+    if (["Space", "Enter"].includes(e.code)) { e.preventDefault(); if (!e.repeat) pressJump(); }
+  });
+  jumpButton.addEventListener("keyup", e => {
+    if (["Space", "Enter"].includes(e.code)) { e.preventDefault(); releaseJump(); }
+  });
+  jumpButton.addEventListener("blur", releaseJump);
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); pressJump(); });
+  window.addEventListener("pointerup", releaseJump);
+  window.addEventListener("pointercancel", releaseJump);
   document.addEventListener("keydown", e => {
     if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
     if (["Space", "ArrowUp"].includes(e.code)) {
       e.preventDefault();
       if (e.repeat) return;
-      if (state === "playing") jump();
+      if (state === "playing") pressJump();
       else if (state === "ready" || state === "over") reset();
     } else if (e.code === "KeyP" && !e.repeat) togglePause();
+  });
+  document.addEventListener("keyup", e => {
+    if (["Space", "ArrowUp"].includes(e.code)) releaseJump();
   });
   document.addEventListener("visibilitychange", () => { if (document.hidden && state === "playing") togglePause(); });
 
   function spawn(kind) {
     if (kind === "rock") {
-      const tall = Math.random() < .32;
+      const tall = Math.random() < Math.min(.5, .24 + speedLevel * .05);
       entities.push({kind, x: W + 30, y: ground - (tall ? 60 : 43), w: tall ? 38 : 50, h: tall ? 60 : 43});
+    } else if (kind === "bird") {
+      entities.push({kind, x: W + 30, baseY: ground - 148, y: ground - 148, w: 46, h: 24, phase: rand(0, Math.PI * 2)});
     } else if (kind === "drink") {
       entities.push({kind, x: W + 30, y: ground - (Math.random() < .5 ? 66 : 145), w: 28, h: 36});
     } else {
@@ -186,34 +306,72 @@
     time += dt;
     const baseSpeed = Math.min(500, 245 + distance * .006);
     const speed = baseSpeed * (invincible > 0 ? 1.35 : 1);
+    const nextSpeedLevel = 1 + Math.floor((baseSpeed - 245) / 60);
+    if (nextSpeedLevel > speedLevel) {
+      speedLevel = nextSpeedLevel;
+      notice = `RITMO ${speedLevel}`;
+      noticeTimer = 1.3;
+    }
     distance += speed * dt;
-    score = Math.floor(distance / 10) + drinks * 100;
     invincible = Math.max(0, invincible - dt);
-    player.vy += 1700 * dt;
+    input.buffer = Math.max(0, input.buffer - dt);
+    input.coyote = Math.max(0, input.coyote - dt);
+    if (input.buffer > 0 && input.coyote > 0) performJump();
+    const holdingJump = input.held || player.vy >= 0;
+    player.vy += PHYSICS.gravity * (holdingJump ? 1 : PHYSICS.releaseGravity) * dt;
     player.y += player.vy * dt;
-    if (player.y > ground - player.h) { player.y = ground - player.h; player.vy = 0; }
+    if (player.y > ground - player.h) {
+      player.y = ground - player.h;
+      player.vy = 0;
+      input.coyote = PHYSICS.coyoteTime;
+    }
+    comboTimer = Math.max(0, comboTimer - dt);
+    if (comboTimer === 0) combo = 0;
+    noticeTimer = Math.max(0, noticeTimer - dt);
+    shake = Math.max(0, shake - dt);
     nextObstacle -= speed * dt; nextDrink -= speed * dt; nextCrystal -= speed * dt;
     if (nextObstacle <= 0) {
-      spawn("rock");
-      // Spacing scales with speed so every obstacle remains individually jumpable.
-      nextObstacle = speed * rand(1.25, 1.8);
+      obstacleCount++;
+      const spawnBird = distance > 2400 && obstacleCount % 5 === 0 && Math.random() < .72;
+      spawn(spawnBird ? "bird" : "rock");
+      nextObstacle = speed * rand(1.3, 1.85);
     }
     if (nextDrink <= 0) { spawn("drink"); nextDrink = rand(500, 800); }
     if (nextCrystal <= 0) { spawn("crystal"); nextCrystal = rand(2700, 4000); }
     for (const e of entities) {
       e.x -= speed * dt;
+      if (e.kind === "bird") e.y = e.baseY + Math.sin(time * 7 + e.phase) * 5;
       const hitbox = {x: player.x + 8, y: player.y + 5, w: player.w - 16, h: player.h - 7};
       if (!e.collected && intersects(hitbox, e)) {
-        if (e.kind === "rock" && invincible <= 0) { end(); return; }
+        const dangerous = e.kind === "rock" || e.kind === "bird";
+        if (dangerous && invincible <= 0) { end(); return; }
+        if (dangerous && invincible > 0) {
+          notice = "¡PASO LIBRE!"; noticeTimer = .7;
+        }
         e.collected = true;
-        if (e.kind === "drink") { drinks++; score += 100; }
-        if (e.kind === "crystal") invincible = 7;
-        for (let i = 0; i < 8; i++) particles.push({x: e.x + e.w / 2, y: e.y + e.h / 2, vx: rand(-150, 150), vy: rand(-180, 40), life: rand(.3, .7), color: e.kind === "crystal" ? "#a4faff" : "#ffd57a"});
+        if (e.kind === "drink") {
+          combo = comboTimer > 0 ? Math.min(combo + 1, 4) : 1;
+          maxCombo = Math.max(maxCombo, combo);
+          comboTimer = 5;
+          const points = 100 * combo;
+          drinkScore += points; drinks++;
+          notice = `BEBIDA +${points}`; noticeTimer = .8;
+          audio.effect("drink");
+        }
+        if (e.kind === "crystal") {
+          invincible = 7; shake = reducedMotion.matches ? 0 : .18;
+          notice = "¡IMBATIBLE!"; noticeTimer = 1.1;
+          audio.effect("crystal");
+        }
+        const particleCount = reducedMotion.matches ? 3 : 8;
+        for (let i = 0; i < particleCount; i++) particles.push({x: e.x + e.w / 2, y: e.y + e.h / 2, vx: rand(-150, 150), vy: rand(-180, 40), life: rand(.3, .7), color: e.kind === "crystal" ? "#a4faff" : "#ffd57a"});
       }
     }
+    score = Math.floor(distance / 10) + drinkScore;
     entities = entities.filter(e => !e.collected && e.x + e.w > -30);
     for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.life -= dt; }
     particles = particles.filter(p => p.life > 0);
+    audio.tick();
   }
   function mountain(offset, color, peaks, base) {
     ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-100, base);
@@ -265,6 +423,28 @@
     rect(x + (stride ? 9 : 12), y + (stride ? 80 : 82), 13, 4, "#56383a");
     rect(x + (stride ? 26 : 29), y + (stride ? 82 : 80), 13, 4, "#56383a");
   }
+  function drawChule() {
+    if (!level.chule) return;
+    const scale = 1.45, x = 0, bob = Math.round(Math.sin(time * 9) * 3), y = -84 + bob;
+    const stride = Math.floor(time * 9) % 2 === 0;
+    ctx.save();
+    ctx.translate(8, ground); ctx.scale(scale, scale);
+    rect(x + 10, y + 6, 24, 8, "#e0a07a");
+    rect(x + 8, y + 14, 29, 22, "#e0a07a");
+    rect(x + 10, y + 19, 9, 4, "#3a2a2a"); rect(x + 25, y + 19, 9, 4, "#3a2a2a");
+    rect(x + 8, y + 17, 12, 2, "#5a4036"); rect(x + 24, y + 17, 12, 2, "#5a4036");
+    rect(x + 14, y + 29, 17, 3, "#7a3a3a");
+    rect(x + 8, y + 36, 29, 26, "#3f6fa8"); rect(x + 8, y + 36, 29, 4, "#2d5280");
+    rect(x + 3, y + 38, 7, 18, "#3f6fa8"); rect(x + 36, y + 38, 9, 14, "#3f6fa8");
+    rect(x + 1, y + 54, 7, 6, "#e0a07a"); rect(x + 42, y + 48, 8, 6, "#e0a07a");
+    rect(x + 10, y + 62, 27, 11, "#5b5348");
+    rect(x + 12, y + 73, 9, stride ? 8 : 10, "#e0a07a");
+    rect(x + 26, y + 73, 9, stride ? 10 : 8, "#e0a07a");
+    rect(x + (stride ? 9 : 12), y + (stride ? 81 : 83), 13, 4, "#3a2f2f");
+    rect(x + (stride ? 26 : 29), y + (stride ? 83 : 81), 13, 4, "#3a2f2f");
+    ctx.restore();
+    label("CHULE", 8 + 24 * scale, ground + (y - 8) * scale, 14, "#fff4d8", "center");
+  }
   function drawEntity(e) {
     const x = e.x, y = e.y;
     if (e.kind === "rock") {
@@ -272,6 +452,13 @@
       rect(x + 10, y + 4, e.w - 20, e.h - 4, "#8c6860");
       rect(x + 16, y, e.w - 30, e.h, "#a77a68");
       rect(x + 10, y + 16, 9, 5, "#c5987d"); rect(x + e.w - 17, y + 28, 8, 5, "#674d50");
+    } else if (e.kind === "bird") {
+      const wingUp = Math.floor(time * 10 + e.phase) % 2 === 0;
+      rect(x + 17, y + 9, 22, 10, "#f7eee0");
+      rect(x + 34, y + 11, 9, 7, "#e6a65f"); rect(x + 43, y + 12, 3, 4, "#6b4542");
+      rect(x + 8, y + (wingUp ? 1 : 12), 19, 7, "#fff8e8");
+      rect(x + 23, y + (wingUp ? 4 : 15), 18, 7, "#c7d5d0");
+      rect(x + 36, y + 11, 3, 3, "#332b37");
     } else if (e.kind === "drink") {
       rect(x + 5, y + 3, 18, 33, "#ffead0"); rect(x + 8, y + 9, 12, 24, "#82443b");
       rect(x + 9, y + 5, 10, 5, "#fff6dc"); rect(x + 18, y - 3, 3, 13, "#e85e62");
@@ -283,17 +470,30 @@
     }
   }
   function draw() {
+    ctx.save();
+    if (shake > 0 && !reducedMotion.matches) ctx.translate(rand(-3, 3), rand(-2, 2));
     background();
     for (const e of entities) drawEntity(e);
+    drawChule();
     drawPlayer();
     for (const p of particles) rect(p.x, p.y, 5, 5, p.color);
-    rect(16, 16, 251, 57, "#332b37"); rect(19, 19, 245, 51, "#51404a");
+    ctx.restore();
+    rect(16, 16, 331, 57, "#332b37"); rect(19, 19, 325, 51, "#51404a");
     label("PUNTOS", 31, 37, 11, "#f7c993"); label(format(score), 31, 59, 20, "#fff4d8");
     label("RON + COLA", 151, 37, 11, "#f7c993"); label("× " + drinks, 151, 59, 20, "#fff4d8");
+    label("COMBO", 278, 37, 11, "#f7c993"); label("× " + Math.max(1, combo), 278, 59, 20, combo > 1 ? "#a4faff" : "#fff4d8");
+    rect(16, 78, 104, 25, "#332b37aa"); label("RITMO " + speedLevel, 29, 95, 12, "#fff4d8");
     if (invincible > 0) {
       const width = Math.round(160 * invincible / 7);
       rect(W - 211, 16, 195, 57, "#332b37"); label("¡IMBATIBLE!", W - 198, 37, 13, "#b0ffff");
       rect(W - 198, 47, 160, 9, "#607078"); rect(W - 198, 47, width, 9, "#89f4ff");
+    }
+    if (noticeTimer > 0) {
+      const alpha = Math.min(1, noticeTimer * 3);
+      ctx.globalAlpha = alpha;
+      rect(W / 2 - 108, 91, 216, 39, "#332b37dd");
+      label(notice, W / 2, 117, 18, "#fff4d8", "center");
+      ctx.globalAlpha = 1;
     }
   }
   function frame(timestamp) {
