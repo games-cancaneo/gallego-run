@@ -137,6 +137,9 @@
   const LEVEL8_GOAL = 20;
   let cabX = 6, finishSpawned = false;
   let combo = 0, maxCombo = 0, comboTimer = 0, speedLevel = 1, obstacleCount = 0, shake = 0;
+  const MAX_LIVES = 3; // Tres vidas por nivel: al perderlas se reinicia solo ese nivel.
+  let lives = MAX_LIVES, hurtTimer = 0;
+  let levelStart = { distance: 0, drinkScore: 0, totalDrinks: 0, maxCombo: 0 };
   let notice = "", noticeTimer = 0;
   let entities = [], particles = [], nextObstacle = 0, nextDrink = 0, nextCrystal = 0;
   let lastTime = 0, time = 0, best = 0, muted = false;
@@ -218,6 +221,7 @@
       if (name === "jump") tone(260, now, .11, "square", .07, 430);
       else if (name === "drink") { tone(880, now, .08, "square", .07); tone(1174.66, now + .06, .12, "square", .06); }
       else if (name === "crystal") { tone(523.25, now, .35, "triangle", .08, 1046.5); tone(783.99, now + .08, .3, "square", .045); }
+      else if (name === "hurt") { tone(220, now, .16, "square", .07, 110); tone(147, now + .07, .18, "square", .06, 73); }
       else if (name === "end") { tone(330, now, .38, "square", .065, 110); tone(196, now + .08, .3, "triangle", .05, 73.42); }
       else if (name === "start") { tone(523.25, now, .09, "square", .055); tone(783.99, now + .09, .14, "square", .055); }
     }
@@ -236,7 +240,46 @@
     input.held = false; input.buffer = 0; input.coyote = PHYSICS.coyoteTime;
     nextObstacle = 680; nextDrink = 360; nextCrystal = 2100;
     state = "playing"; overlay.hidden = true; pauseButton.disabled = false; lastTime = 0;
+    beginLevel();
     audio.ensure(); audio.setRunning(true); audio.effect("start");
+  }
+  function beginLevel() {
+    // Al entrar en un nivel nuevo: tres vidas y foto del progreso acumulado,
+    // para poder reiniciar solo este nivel sin perder los anteriores.
+    lives = MAX_LIVES; hurtTimer = 0;
+    levelStart = { distance, drinkScore, totalDrinks, maxCombo };
+  }
+  function restartLevel() {
+    // Se acabaron las tres vidas: se repite este nivel desde su inicio,
+    // conservando puntos y progreso de los niveles ya completados.
+    distance = levelStart.distance; drinkScore = levelStart.drinkScore;
+    totalDrinks = levelStart.totalDrinks; maxCombo = levelStart.maxCombo;
+    levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false; cabX = 6;
+    combo = 0; comboTimer = 0; obstacleCount = 0;
+    speedLevel = 1 + Math.floor((Math.min(500, 245 + distance * .006) - 245) / 60);
+    entities = []; particles = [];
+    if (level === 5) { player.w = 92; player.h = 55; } else { player.w = 42; player.h = 84; }
+    player.y = ground - player.h; player.vy = 0;
+    input.held = false; input.buffer = 0; input.coyote = PHYSICS.coyoteTime;
+    nextObstacle = 680; nextDrink = 360; nextCrystal = level === 0 ? 2100 : level === 3 ? Infinity : 1500;
+    lives = MAX_LIVES; hurtTimer = 1.2;
+    notice = `¡OTRA VEZ! NIVEL ${level + 1}`; noticeTimer = 1.5;
+    score = Math.floor(distance / 10) + drinkScore;
+    state = "playing"; overlay.hidden = true; pauseButton.disabled = false; lastTime = 0;
+    audio.setRunning(true);
+  }
+  function loseLife() {
+    lives--;
+    combo = 0; comboTimer = 0;
+    shake = reducedMotion.matches ? 0 : .3;
+    audio.effect("hurt");
+    const particleCount = reducedMotion.matches ? 3 : 10;
+    for (let i = 0; i < particleCount; i++) particles.push({x: player.x + player.w / 2, y: player.y + player.h / 2, vx: rand(-170, 170), vy: rand(-200, 30), life: rand(.3, .7), color: "#e5484d"});
+    if (lives <= 0) { restartLevel(); return; }
+    // Breve invulnerabilidad para no perder varias vidas con el mismo golpe.
+    hurtTimer = 1.6;
+    notice = lives === 1 ? "¡AY! TE QUEDA 1 VIDA" : `¡AY! TE QUEDAN ${lives} VIDAS`;
+    noticeTimer = 1.2;
   }
   function end() {
     state = "over"; pauseButton.disabled = true; input.held = false;
@@ -345,6 +388,7 @@
     overlay.hidden = false;
   }
   function nextLevel() {
+    beginLevel();
     level = 1;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false; cabX = 6;
     entities = []; particles = [];
@@ -357,6 +401,7 @@
     audio.setRunning(true);
   }
   function nextLevelBenidorm() {
+    beginLevel();
     level = 2;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false;
     entities = []; particles = [];
@@ -369,6 +414,7 @@
     audio.setRunning(true);
   }
   function nextLevelUrjc() {
+    beginLevel();
     level = 3;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false;
     entities = []; particles = [];
@@ -381,6 +427,7 @@
     audio.setRunning(true);
   }
   function nextLevelMadrid() {
+    beginLevel();
     level = 4;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false;
     entities = []; particles = [];
@@ -393,6 +440,7 @@
     audio.setRunning(true);
   }
   function nextLevelPizza() {
+    beginLevel();
     level = 5;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false;
     entities = []; particles = [];
@@ -405,6 +453,7 @@
     audio.setRunning(true);
   }
   function nextLevelArroyo() {
+    beginLevel();
     level = 6;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false;
     entities = []; particles = [];
@@ -417,6 +466,7 @@
     audio.setRunning(true);
   }
   function nextLevelIbiza() {
+    beginLevel();
     level = 7;
     levelDistance = 0; drinks = 0; invincible = 0; finishSpawned = false;
     entities = []; particles = [];
@@ -538,6 +588,7 @@
     distance += speed * dt;
     levelDistance += speed * dt;
     invincible = Math.max(0, invincible - dt);
+    hurtTimer = Math.max(0, hurtTimer - dt);
     input.buffer = Math.max(0, input.buffer - dt);
     input.coyote = Math.max(0, input.coyote - dt);
     if (input.buffer > 0 && input.coyote > 0) performJump();
@@ -576,7 +627,7 @@
       const hitbox = {x: player.x + 8, y: player.y + 5, w: player.w - 16, h: player.h - 7};
       if (!e.collected && intersects(hitbox, e)) {
         const dangerous = e.kind === "rock" || e.kind === "party" || e.kind === "exam" || e.kind === "ultra" || e.kind === "chain" || e.kind === "traffic" || e.kind === "tackle" || e.kind === "salad";
-        if (dangerous && invincible <= 0) { end(); return; }
+        if (dangerous && invincible <= 0 && hurtTimer <= 0) { e.collected = true; loseLife(); continue; }
         if (dangerous && invincible > 0) {
           notice = "¡PASO LIBRE!"; noticeTimer = .7;
         }
@@ -922,6 +973,7 @@
     ibizaBackground();
   }
   function drawPlayer() {
+    if (hurtTimer > 0 && Math.floor(time * 10) % 2 === 0) return; // Parpadeo tras perder una vida.
     const x = Math.round(player.x), y = Math.round(player.y);
     const moving = player.y >= ground - player.h - 1;
     const stride = moving && Math.floor(time * 9) % 2 === 0;
@@ -1276,6 +1328,13 @@
     label(level === 0 ? "JUSTIFICANTES" : level === 1 ? "FERNANDO" : level === 2 ? "RON-COLA" : level === 3 ? "APROBADOS" : level === 4 ? "BANDERAS" : level === 5 ? "PIZZAS" : level === 6 ? "BOCADILLOS" : "TUSI", 151, 37, 11, "#f7c993"); label("× " + drinks, 151, 59, 20, "#fff4d8");
     label("COMBO", 278, 37, 11, "#f7c993"); label("× " + Math.max(1, combo), 278, 59, 20, combo > 1 ? "#a4faff" : "#fff4d8");
     rect(16, 78, 104, 25, "#332b37aa"); label("RITMO " + speedLevel, 29, 95, 12, "#fff4d8");
+    // Vidas del nivel: tres corazones pixel art.
+    rect(128, 78, 122, 25, "#332b37aa"); label("VIDAS", 141, 95, 12, "#fff4d8");
+    for (let i = 0; i < MAX_LIVES; i++) {
+      const hx = 198 + i * 18, hy = 84, color = i < lives ? "#e5484d" : "#5a4a52";
+      rect(hx, hy, 5, 5, color); rect(hx + 7, hy, 5, 5, color);
+      rect(hx, hy + 4, 12, 4, color); rect(hx + 2, hy + 8, 8, 3, color); rect(hx + 4, hy + 11, 4, 3, color);
+    }
     if (state === "playing" && invincible <= 0) {
       const progress = level === 0 ? Math.min(1, drinks / LEVEL_GOAL) : level === 1 ? Math.min(1, levelDistance / LEVEL2_GOAL) : Math.min(1, drinks / (level === 2 ? LEVEL3_GOAL : level === 3 ? LEVEL4_GOAL : level === 4 ? LEVEL5_GOAL : level === 5 ? LEVEL6_GOAL : level === 6 ? LEVEL7_GOAL : LEVEL8_GOAL));
       rect(W - 211, 16, 195, 57, "#332b37");
